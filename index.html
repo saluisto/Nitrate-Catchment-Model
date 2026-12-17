@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>[hidden]{display:none!important}body{margin:0}img{max-width:100%}</style>
+<title>Catchment Nitrate Model</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,500..800&family=Source+Sans+3:wght@400;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: header + toolbar, then two columns — input mask (3 steps, upstream to downstream) left, sticky live results right; stacks on phones. */
+:root {
+  --bg: #eef3f2; --surface: #ffffff; --surface-2: #f6f9f8; --ink: #11262c; --muted: #536a70; --line: #d3dfdd;
+  --accent: #0b6a84; --accent-ink: #ffffff; --accent-soft: #dcecf0;
+  --good: #1d7a3e; --good-soft: #e1f2e6; --bad: #b3261e; --bad-soft: #fbe5e3; --warn: #8a5a00; --warn-soft: #fbf0d6;
+  --series-base: #8d999b; --series-scen: #2a78d6; --series-dd: #eb6834;
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --body: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0c1618; --surface: #132124; --surface-2: #182a2e; --ink: #e3eeee; --muted: #9bb0b2; --line: #26393d;
+  --accent: #4fb4cf; --accent-ink: #062027; --accent-soft: #173a44;
+  --good: #6cc98c; --good-soft: #163524; --bad: #f08a80; --bad-soft: #3e1a17; --warn: #e5b34d; --warn-soft: #3a2c0c;
+  --series-base: #6f7c7e; --series-scen: #3987e5; --series-dd: #d95926; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0c1618; --surface: #132124; --surface-2: #182a2e; --ink: #e3eeee; --muted: #9bb0b2; --line: #26393d;
+  --accent: #4fb4cf; --accent-ink: #062027; --accent-soft: #173a44;
+  --good: #6cc98c; --good-soft: #163524; --bad: #f08a80; --bad-soft: #3e1a17; --warn: #e5b34d; --warn-soft: #3a2c0c;
+  --series-base: #6f7c7e; --series-scen: #3987e5; --series-dd: #d95926; color-scheme: dark }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 16px/1.5 var(--body); }
+.wrap { max-width: 1240px; margin: 0 auto; padding-inline: 20px; padding-block: 28px 64px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); font-weight: 800; font-stretch: 112%; letter-spacing: -0.01em; line-height: 1.1; }
+h2 { font-size: 1.2rem; font-weight: 700; font-stretch: 105%; }
+h3 { font-size: 1rem; font-weight: 700; }
+.eyebrow { font: 600 0.75rem/1 var(--body); letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); }
+.lede { color: var(--muted); max-width: 65ch; margin: 0; }
+.num, input[type=text], .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+header { display: grid; gap: 10px; margin-bottom: 20px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+button { font: 600 0.9rem var(--body); border-radius: 8px; padding: 8px 14px; cursor: pointer; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); } .results { position: static !important; } }
+
+/* Input mask */
+.steps { display: grid; gap: 16px; min-width: 0; }
+.step { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; display: grid; gap: 14px; }
+.step-head { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: center; }
+.step-no { grid-row: span 2; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font: 800 1rem var(--display); background: var(--accent-soft); color: var(--accent); }
+.step-model { font-size: 0.8rem; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; font-weight: 600; }
+.fields { display: grid; gap: 12px; }
+.field { display: grid; gap: 4px; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); border: 1px solid transparent; }
+.field.changed { border-color: var(--series-scen); }
+.field.invalid { border-color: var(--bad); background: var(--bad-soft); }
+.field-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; align-items: baseline; }
+.field label { font-weight: 600; }
+.sym { font-family: var(--mono); font-size: 0.85rem; color: var(--muted); font-weight: 400; margin-left: 4px; }
+.base-tag { font-size: 0.8rem; color: var(--muted); }
+.field.changed .base-tag { color: var(--series-scen); font-weight: 600; }
+.field-ctrl { display: grid; grid-template-columns: minmax(0, 1fr) 118px 62px; gap: 10px; align-items: center; }
+.field-ctrl input[type=range] { width: 100%; accent-color: var(--accent); }
+.field-ctrl input[type=text] { width: 100%; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 0.95rem; text-align: right; }
+.unit { font-family: var(--mono); font-size: 0.85rem; color: var(--muted); }
+.hint { font-size: 0.88rem; color: var(--muted); margin: 0; }
+.msg { font-size: 0.88rem; color: var(--bad); font-weight: 600; margin: 0; }
+.derived { font-size: 0.85rem; color: var(--muted); font-family: var(--mono); }
+
+details.calc { border-top: 1px dashed var(--line); padding-top: 10px; }
+details.calc summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+.tbl-wrap { overflow-x: auto; margin-top: 10px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+td.v { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+th.v { text-align: right; }
+td.eq { font-family: var(--mono); font-size: 0.82rem; color: var(--muted); }
+tr.total td { font-weight: 700; border-bottom: 2px solid var(--ink); }
+
+/* Results */
+.results { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px); display: grid; gap: 16px; min-width: 0; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; display: grid; gap: 12px; min-width: 0; }
+.hero { background: var(--ink); color: var(--bg); border: none; }
+.hero .eyebrow { color: var(--bg); opacity: 0.75; }
+.hero-num { font: 800 clamp(2.4rem, 6vw, 3.4rem)/1 var(--display); font-stretch: 110%; font-variant-numeric: tabular-nums; }
+.hero-num small { font: 600 1rem var(--body); opacity: 0.8; margin-left: 6px; }
+.hero-row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: 0.95rem; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-weight: 700; font-size: 0.85rem; font-family: var(--mono); }
+.chip.up { background: var(--bad-soft); color: var(--bad); }
+.chip.down { background: var(--good-soft); color: var(--good); }
+.chip.same { background: var(--surface-2); color: var(--muted); }
+.alert { padding: 10px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--warn); font-weight: 600; font-size: 0.9rem; }
+
+.budget { display: grid; gap: 6px; }
+.budget-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.budget-row:last-child { border-bottom: 0; font-weight: 700; }
+.budget-row .num { text-align: right; min-width: 6ch; }
+.budget-row .b { color: var(--muted); font-size: 0.85rem; }
+
+/* Chart */
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.85rem; color: var(--muted); }
+.legend span { display: inline-flex; gap: 6px; align-items: center; }
+.sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.chart { display: grid; gap: 14px; }
+.cg-label { font-size: 0.88rem; font-weight: 600; margin-bottom: 4px; }
+.bar-row { display: grid; grid-template-columns: minmax(0, 1fr) 9ch; gap: 8px; align-items: center; margin-bottom: 2px; }
+.bar-track { height: 14px; position: relative; }
+.bar { height: 100%; border-radius: 0 4px 4px 0; min-width: 2px; transition: width .25s ease; }
+.bar.base { background: var(--series-base); }
+.bar.scen { background: var(--series-scen); }
+.bar.dd { background: var(--series-dd); }
+.step.alt { border-style: dashed; border-width: 2px; }
+.step.alt .step-no { background: var(--surface-2); color: var(--series-dd); }
+.step.alt .field.changed { border-color: var(--series-dd); }
+.step.alt .field.changed .base-tag { color: var(--series-dd); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.tile { display: grid; gap: 6px; align-content: start; padding: 12px; border-radius: 10px; background: color-mix(in srgb, var(--bg) 8%, transparent); }
+.tile-label { display: flex; gap: 6px; align-items: center; font-size: 0.82rem; font-weight: 600; line-height: 1.25; }
+.tile-num { font: 800 clamp(1.9rem, 4.2vw, 2.5rem)/1 var(--display); font-stretch: 110%; font-variant-numeric: tabular-nums; }
+.tile-num small { font: 600 0.85rem var(--body); opacity: 0.8; margin-left: 4px; }
+.tile-sub { font-size: 0.8rem; opacity: 0.8; line-height: 1.3; }
+.tile .chip { justify-self: start; }
+.bar-val { font-family: var(--mono); font-size: 0.82rem; text-align: right; color: var(--ink); font-variant-numeric: tabular-nums; }
+.bar-row:hover .bar { filter: brightness(1.1); }
+@media (prefers-reduced-motion: reduce) { .bar { transition: none; } }
+
+.lower { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; margin-top: 24px; max-width: 860px; }
+@media (max-width: 900px) { .lower { grid-template-columns: minmax(0, 1fr); } }
+textarea { width: 100%; min-height: 150px; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font: 0.95rem/1.5 var(--body); resize: vertical; }
+pre.summary { white-space: pre-wrap; word-break: break-word; background: var(--surface-2); padding: 12px; border-radius: 8px; font: 0.78rem/1.5 var(--mono); max-height: 220px; overflow: auto; margin: 0; }
+.status { font-size: 0.88rem; color: var(--good); font-weight: 600; min-height: 1.3em; }
+p { margin: 0; }
+.team { display: grid; gap: 4px; max-width: 420px; margin-top: 4px; }
+.team label { font-weight: 600; }
+.team input { font: 1rem var(--body); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+footer { margin-top: 28px; color: var(--muted); font-size: 0.85rem; max-width: 80ch; }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <span class="eyebrow">Global Water Systems · Tutorial: nutrient export</span>
+    <h1>Catchment Nitrate Model</h1>
+    <p class="lede">How many tons of nitrate does the catchment export to the North Sea each year, and how much of it do the wetlands retain? Change the inputs in steps 1 to 3 to build your future scenario. The results update immediately and are always compared with the baseline.</p>
+    <div class="team">
+      <label for="team-name">Team name</label>
+      <input type="text" id="team-name" placeholder="Enter your team name" autocomplete="off" maxlength="80">
+    </div>
+    <div class="toolbar">
+      <button id="btn-reset" type="button">Reset to baseline</button>
+      <button id="btn-best" type="button">Example Best Case Scenario</button>
+      <button id="btn-worst" type="button">Example Worst Case Scenario</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <div class="steps" id="steps"></div>
+
+    <aside class="results" aria-live="polite">
+      <div class="card hero">
+        <span class="eyebrow">Nitrate export to the North Sea</span>
+        <div class="tiles">
+          <div class="tile"><span class="tile-label"><i class="sw" style="background:var(--series-base)"></i>Baseline</span>
+            <div class="tile-num" id="r-base">–</div><span class="tile-sub">process-based model</span></div>
+          <div class="tile"><span class="tile-label"><i class="sw" style="background:var(--series-scen)"></i>Scenario · process-based</span>
+            <div class="tile-num" id="r-proc">–</div><span class="chip" id="r-proc-delta">–</span><span class="tile-sub">steps 1–3</span></div>
+          <div class="tile"><span class="tile-label"><i class="sw" style="background:var(--series-dd)"></i>Scenario · data-driven</span>
+            <div class="tile-num" id="r-dd">–</div><span class="chip" id="r-dd-delta">–</span><span class="tile-sub" id="r-dd-sub">–</span></div>
+        </div>
+      </div>
+      <div class="alert" id="r-alert" hidden></div>
+
+      <div class="card">
+        <h2>Where the nitrate comes from and where it goes</h2>
+        <p class="hint">Process-based model. The data-driven model only gives the total export.</p>
+        <div class="budget" id="r-budget"></div>
+        <p class="hint" id="r-retention"></p>
+      </div>
+
+      <div class="card">
+        <h2>Nitrate mass flux along the stream</h2>
+        <div class="legend"><span><i class="sw" style="background:var(--series-base)"></i>Baseline</span><span><i class="sw" style="background:var(--series-scen)"></i>Scenario · process-based</span><span><i class="sw" style="background:var(--series-dd)"></i>Scenario · data-driven (total export only)</span></div>
+        <div class="chart" id="r-chart" role="img" aria-label="Nitrate mass flux in tons per year at three points along the stream, baseline compared with the process-based and data-driven scenario"></div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="lower">
+    <section class="card">
+      <h2>Your scenario</h2>
+      <label for="scen-text" class="hint">Describe your future scenario. What changes in the catchment, and how does that change the parameters of each area?</label>
+      <textarea id="scen-text" placeholder="Example: In our scenario for the year 2050, the urban area expands by 30%, which raises the wastewater effluent by 30% compared with the baseline. To compensate, previously drained wetlands are re-naturated by removing the underground drainage. The wetland area grows by 25%, so the flow length in the wetland increases from 100 to 125 m."></textarea>
+      <div class="toolbar">
+        <button class="primary" id="btn-copy" type="button">Copy results for TEAMS</button>
+        <span class="status" id="copy-status" role="status"></span>
+      </div>
+      <pre class="summary" id="summary" tabindex="0" aria-label="Results summary"></pre>
+    </section>
+  </div>
+
+  <footer>Same equations as the tutorial spreadsheet (nitrate_scenarios.xlsx) and the cheat sheet: Darcy flow for the agricultural area, a linear mixing model for the urban area and first-order reactive transport for the wetland. Your entries stay in this browser only.</footer>
+</div>
+
+<script>
+(() => {
+  const SEC_PER_YEAR = 365 * 24 * 60 * 60;
+  const T_PER_YEAR = SEC_PER_YEAR / 1e6; // g/s -> t/yr
+
+  // Parameter definitions (baseline = spreadsheet defaults)
+  const STEPS = [
+    { id: 'agri', title: 'Agricultural area', model: 'Darcy flow equation',
+      intro: 'Nitrate-rich groundwater below the fields flows into the stream from both banks.',
+      params: [
+        { k: 'h1', label: 'Groundwater level', sym: 'h₁', unit: 'm', base: 3, min: 0, max: 20, step: 0.1, hint: 'Measured groundwater level in a monitoring well.' },
+        { k: 'h2', label: 'In-stream water level', sym: 'h₂', unit: 'm', base: 1, min: 0, max: 20, step: 0.1, hint: 'Measured in the stream. Must be lower than the groundwater level.' },
+        { k: 'dx', label: 'Distance well to stream', sym: 'Δx', unit: 'm', base: 50, min: 1, max: 500, step: 1, hint: 'Horizontal distance between the monitoring well and the stream.' },
+        { k: 'd', label: 'Channel depth (water-filled)', sym: 'd', unit: 'm', base: 0.5, min: 0.05, max: 5, step: 0.05, hint: 'Must be smaller than the in-stream water level.' },
+        { k: 'L', label: 'Field length along the stream', sym: 'L', unit: 'm', base: 1000, min: 10, max: 5000, step: 10, hint: 'Length of the stream bank that borders the agricultural area.' },
+        { k: 'Ks', label: 'Saturated hydraulic conductivity', sym: 'Ks', unit: 'm/s', base: 1e-3, log: true, min: -8, max: 0, step: 0.1, hint: 'Aquifer property. Valid range 10⁻⁸ to 1 m/s. Enter in m/s, not m/d (1 m/d ≈ 1.16·10⁻⁵ m/s).' },
+        { k: 'NGW', label: 'Nitrate concentration in groundwater', sym: 'N_GW', unit: 'mg/L', base: 25, min: 0, max: 200, step: 1, hint: 'Depends on fertiliser use. The EU drinking-water limit is 50 mg/L.' },
+      ] },
+    { id: 'urban', title: 'Urban area', model: 'Linear mixing model',
+      intro: 'Effluent from the wastewater treatment plant (WWTP) mixes with the stream water coming from the fields.',
+      params: [
+        { k: 'NWWTP', label: 'Nitrate concentration in WWTP effluent', sym: 'N_WWTP', unit: 'mg/L', base: 50, min: 0, max: 150, step: 1, hint: 'Lower with better treatment, for example a denitrification stage.' },
+        { k: 'QWWTP', label: 'WWTP effluent discharge', sym: 'Q_WWTP', unit: 'm³/s', base: 0.01, min: 0, max: 0.1, step: 0.001, hint: 'Grows with population. Example: +30% urban area gives 0.013 m³/s.' },
+      ] },
+    { id: 'wet', title: 'Wetland area', model: 'Reactive transport (first-order decay)',
+      intro: 'In the wetland, microbes remove nitrate (denitrification) while the water flows through.',
+      params: [
+        { k: 'qw', label: 'Average flow velocity in the wetland', sym: 'q_w', unit: 'm/s', base: 0.01, min: 0.001, max: 0.1, step: 0.001, hint: 'Slower flow gives more contact time and more removal.' },
+        { k: 'kn', label: 'First-order nitrate removal coefficient', sym: 'k', unit: '1/s', base: 1e-4, log: true, min: -6, max: -2, step: 0.1, hint: 'How fast nitrate is removed. Depends on temperature, organic carbon and oxygen.' },
+        { k: 'Lw', label: 'Flow length through the wetland', sym: 'L_w', unit: 'm', base: 100, min: 0, max: 1000, step: 5, hint: 'Re-naturation makes it longer; drainage makes it shorter.' },
+      ] },
+    { id: 'dd', alt: true, title: 'Data-driven model', model: 'Alternative · regression model',
+      intro: 'A statistical model fitted to catchment data. It skips the processes and estimates the annual export directly: export = Σ wᵢ·Iᵢ + β. Its inputs are independent of steps 1–3. Set them for your scenario here, or copy them over.',
+      params: [
+        { k: 'ddh1', from: 'h1', label: 'Groundwater level', sym: 'I₁', unit: 'm', base: 3, min: 0, max: 20, step: 0.1, hint: 'Used as is.' },
+        { k: 'ddL', from: 'L', label: 'Field length along the stream', sym: 'I₂', unit: 'm', base: 1000, min: 10, max: 5000, step: 10, hint: 'The model uses log₁₀ of this value (1000 m → 3).' },
+        { k: 'ddNGW', from: 'NGW', label: 'Nitrate concentration in groundwater', sym: 'I₃', unit: 'mg/L', base: 25, min: 0, max: 200, step: 1, hint: 'Used as is.' },
+        { k: 'ddNWWTP', from: 'NWWTP', label: 'Nitrate concentration in WWTP effluent', sym: 'I₄', unit: 'mg/L', base: 50, min: 0, max: 150, step: 1, hint: 'I₄ is the WWTP nitrate mass flux = concentration × discharge (mg/L · m³/s = g/s).' },
+        { k: 'ddQWWTP', from: 'QWWTP', label: 'WWTP effluent discharge', sym: 'I₄', unit: 'm³/s', base: 0.01, min: 0, max: 0.1, step: 0.001, hint: 'Together with the concentration above this gives I₄.' },
+        { k: 'ddLw', from: 'Lw', label: 'Flow length through the wetland', sym: 'I₅', unit: 'm', base: 100, min: 5, max: 1000, step: 5, hint: 'The model uses log₁₀ of this value (100 m → 2).' },
+      ] },
+  ];
+  const PARAMS = STEPS.flatMap(s => s.params);
+  const BASE = Object.fromEntries(PARAMS.map(p => [p.k, p.base]));
+  const PROC_KEYS = STEPS.filter(s => !s.alt).flatMap(s => s.params.map(p => p.k));
+  const DD_PARAMS = STEPS.find(s => s.alt).params;
+  const BASELINE_TEXT = 'Baseline scenario (current conditions):\nThe catchment drains to the North Sea through three areas, from upstream to downstream. In the agricultural area, fields border the stream for 1000 m on both banks. The groundwater level below the fields is 3 m, measured in a monitoring well 50 m from the stream, and the in-stream water level is 1 m with a water-filled channel depth of 0.5 m. The aquifer has a saturated hydraulic conductivity of 10⁻³ m/s, and current fertiliser use gives a nitrate concentration of 25 mg/L in the groundwater.\nIn the urban area, the wastewater treatment plant (WWTP) discharges 0.01 m³/s of effluent with a nitrate concentration of 50 mg/L into the stream.\nDownstream, the stream flows 100 m through a wetland at an average velocity of 0.01 m/s. There, denitrification removes nitrate with a first-order removal coefficient of 10⁻⁴ 1/s.\nNo changes in land use, climate, wastewater treatment or wetland area are assumed.';
+  const WORST = { ...BASE, L: 1500, NGW: 30, NWWTP: 60, Lw: 20, ddL: 1500, ddNGW: 30, ddNWWTP: 60, ddLw: 20 };
+  const WORST_TEXT = 'Worst Case:\nUnfortunately, the situation looks bleak in my worst-case scenario. We face a food crisis, and all available land is needed for agricultural production. As a result, the field length in the catchment is increased to its maximum, reaching 1500 m. Nitrate concentrations in the groundwater rise moderately to 30 mg/L. Our wastewater treatment plant (WWTP) hasn\'t been modernized in over 15 years, causing nitrate levels in the effluent to increase to 60 mg/L. Believe it or not, Elon Musk decided to settle near the river and purchased all the land near the catchment outlet. He built an enormous villa, complete with a parking garage for all his Teslas. For this he drained all the surrounding wetlands, leaving only 20 m of them in his private garden.';
+  const BEST = { ...BASE, L: 900, NGW: 18, NWWTP: 10, QWWTP: 0.02, ddL: 900, ddNGW: 18, ddNWWTP: 10, ddQWWTP: 0.02 };
+  const BEST_TEXT = 'Best Case:\nIn my best-case scenario, agricultural activity is reduced by 25%, leading to a 10% decrease in field length, from 1000 meters to 900 meters. Additionally, farmers in the catchment area apply fertilizers more efficiently, resulting in a reduction of nitrate concentrations in the groundwater to 18 mg/L.\nAlthough urban areas are expanding, a modern and efficient wastewater treatment plant (WWTP) has been built. Discharge from the WWTP increases to 0.02 m³/s, while nitrate concentrations in the effluent were successfully reduced to 10 mg/L. In my scenario, a group of engaged citizens from the city founded the \'Wetland Maniacs,\' a passionate and effective organization dedicated to preserving wetlands. Their efforts successfully prevented the wetlands from being developed into a luxury hotel complex with a spa, ensuring that all wetlands are preserved.';
+
+  // Data-driven model (weights and bias from the spreadsheet)
+  const DD = [
+    { id: 'I1', label: 'Groundwater level', unit: 'm', w: 0.0581259275104997, x: v => v.ddh1 },
+    { id: 'I2', label: 'log₁₀(field length)', unit: 'log m', w: 0.0482238952660138, x: v => Math.log10(v.ddL) },
+    { id: 'I3', label: 'Nitrate in groundwater', unit: 'mg/L', w: 0.00478376629849997, x: v => v.ddNGW },
+    { id: 'I4', label: 'WWTP nitrate mass flux', unit: 'g/s', w: 31.0097091044136, x: v => v.ddNWWTP * v.ddQWWTP },
+    { id: 'I5', label: 'log₁₀(wetland length)', unit: 'log m', w: -0.531611024748285, x: v => Math.log10(v.ddLw) },
+  ];
+  const DD_BIAS = 0.542501948371899;
+
+  function model(v) {
+    const grad = (v.h1 - v.h2) / v.dx;
+    const q = Math.abs(grad * v.Ks);
+    const Q1 = q * v.L * v.d;
+    const Qagri = 2 * Q1;
+    const Magri = Qagri * v.NGW;
+    const Mwwtp = v.NWWTP * v.QWWTP;
+    const Qurban = v.QWWTP + Qagri;
+    const Nurban = Qurban > 0 ? (Mwwtp + v.NGW * Qagri) / Qurban : 0;
+    const Murban = Nurban * Qurban;
+    const tau = v.Lw / v.qw;
+    const Nout = Nurban * Math.exp(-v.kn * tau);
+    const Mout = Qurban * Nout;
+    const ddTerms = DD.map(t => t.w * t.x(v));
+    const dd = ddTerms.reduce((a, b) => a + b, 0) + DD_BIAS;
+    return { grad, q, Q1, Qagri, Magri, Mwwtp, Qurban, Nurban, Murban, tau, Nout, Mout,
+      exportT: Mout * T_PER_YEAR, retainedT: (Murban - Mout) * T_PER_YEAR, retainedPct: Murban > 0 ? (1 - Mout / Murban) * 100 : 0,
+      ddTerms, dd: Number.isFinite(dd) ? dd : NaN };
+  }
+
+  function validate(v) {
+    const e = {};
+    for (const p of PARAMS) if (!Number.isFinite(v[p.k])) e[p.k] = 'Enter a number.';
+    if (!e.h1 && !e.h2 && v.h2 >= v.h1) e.h2 = 'Must be lower than the groundwater level h₁, otherwise no groundwater flows into the stream.';
+    if (!e.d && !e.h2 && v.d > v.h2) e.d = 'Must not be larger than the in-stream water level h₂.';
+    if (!e.Ks && (v.Ks < 1e-8 || v.Ks > 1)) e.Ks = 'Out of range. Use a value between 10⁻⁸ and 1 m/s.';
+    for (const k of ['dx', 'd', 'L', 'qw']) if (!e[k] && v[k] <= 0) e[k] = 'Must be greater than 0.';
+    for (const k of ['NGW', 'NWWTP', 'QWWTP', 'kn', 'Lw', 'h2', 'ddh1', 'ddNGW', 'ddNWWTP', 'ddQWWTP']) if (!e[k] && v[k] < 0) e[k] = 'Must not be negative.';
+    for (const k of ['ddL', 'ddLw']) if (!e[k] && v[k] <= 0) e[k] = 'Must be greater than 0 (the model takes its logarithm).';
+    return e;
+  }
+
+  // Formatting
+  const sup = { '-': '⁻', 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
+  function fmt(x, sig = 3) {
+    if (!Number.isFinite(x)) return '–';
+    if (x === 0) return '0';
+    const a = Math.abs(x);
+    if (a < 1e-3 || a >= 1e6) {
+      const [m, ex] = x.toExponential(sig - 1).split('e');
+      return `${parseFloat(m)}·10${String(+ex).split('').map(c => sup[c]).join('')}`;
+    }
+    return String(parseFloat(x.toPrecision(sig)));
+  }
+  const fmtT = x => Number.isFinite(x) ? x.toFixed(1) : '–';
+  const fmtIn = x => {
+    if (!Number.isFinite(x)) return '';
+    const a = Math.abs(x);
+    return (a !== 0 && (a < 1e-3 || a >= 1e6)) ? x.toExponential().replace(/\.?0+e/, 'e') : String(parseFloat(x.toPrecision(6)));
+  };
+  const parseIn = s => {
+    const t = String(s).trim().replace(',', '.').replace(/\s+/g, '');
+    const m = t.match(/^(-?[\d.]*)[·*x×]?10\^(-?\d+)$/);
+    if (m) return (m[1] === '' ? 1 : Number(m[1])) * Math.pow(10, Number(m[2]));
+    return t === '' ? NaN : Number(t);
+  };
+  const same = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b));
+
+  // State
+  const KEY = 'catchment-nitrate-model-v1';
+  let vals = { ...BASE };
+  let text = BASELINE_TEXT;
+  let team = '';
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (s && s.vals) { for (const p of PARAMS) if (typeof s.vals[p.k] === 'number') vals[p.k] = s.vals[p.k]; text = s.text || ''; team = s.team || ''; }
+  } catch (_) {}
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ vals, text, team })); } catch (_) {} };
+
+  // Build the input mask
+  const stepsEl = document.getElementById('steps');
+  STEPS.forEach((s, i) => {
+    const sec = document.createElement('section');
+    sec.className = 'step' + (s.alt ? ' alt' : '');
+    sec.innerHTML = `
+      <div class="step-head"><span class="step-no" aria-hidden="true">${s.alt ? 'Σ' : i + 1}</span>
+        <h2>${s.title}</h2><span class="step-model">${s.alt ? s.model : `Step ${i + 1} · ${s.model}`}</span></div>
+      <p class="hint">${s.intro}</p>
+      ${s.alt ? '<div class="toolbar"><button type="button" id="btn-dd-copy">Copy values from steps 1–3</button></div>' : ''}
+      <div class="fields"></div>
+      <details class="calc" id="calc-${s.id}-d"><summary>Show the calculation</summary><div class="tbl-wrap"><table id="calc-${s.id}"></table></div></details>`;
+    const fields = sec.querySelector('.fields');
+    for (const p of s.params) {
+      const f = document.createElement('div');
+      f.className = 'field'; f.id = 'f-' + p.k;
+      const rmin = p.min, rmax = p.max;
+      f.innerHTML = `
+        <div class="field-top"><label for="in-${p.k}">${p.label}<span class="sym">${p.sym}</span></label>
+          <span class="base-tag" id="bt-${p.k}"></span></div>
+        <div class="field-ctrl">
+          <input type="range" id="rg-${p.k}" min="${rmin}" max="${rmax}" step="${p.step}" aria-label="${p.label} slider">
+          <input type="text" inputmode="decimal" id="in-${p.k}" autocomplete="off">
+          <span class="unit">${p.unit}</span>
+        </div>
+        ${p.k === 'Ks' ? '<span class="derived" id="ks-md"></span>' : ''}
+        <p class="hint">${p.hint}</p>
+        <p class="msg" id="msg-${p.k}" hidden></p>`;
+      fields.appendChild(f);
+      const rg = f.querySelector('input[type=range]'), tx = f.querySelector('input[type=text]');
+      rg.addEventListener('input', () => {
+        let v = parseFloat(rg.value);
+        if (p.log) v = parseFloat(Math.pow(10, v).toPrecision(2));
+        vals[p.k] = v; tx.value = fmtIn(v); update(p.k);
+      });
+      tx.addEventListener('input', () => { vals[p.k] = parseIn(tx.value); update(p.k, true); });
+      tx.addEventListener('change', () => { if (Number.isFinite(vals[p.k])) tx.value = fmtIn(vals[p.k]); });
+    }
+    stepsEl.appendChild(sec);
+  });
+
+  function syncInputs(skipText) {
+    for (const p of PARAMS) {
+      const v = vals[p.k];
+      const rg = document.getElementById('rg-' + p.k), tx = document.getElementById('in-' + p.k);
+      if (Number.isFinite(v)) rg.value = p.log ? (v > 0 ? Math.log10(v) : p.min) : v;
+      if (skipText !== p.k) tx.value = fmtIn(v);
+    }
+  }
+
+  const row = (label, eq, b, s, unit, cls = '') =>
+    `<tr class="${cls}"><td>${label}</td><td class="eq">${eq}</td><td class="v">${b}</td><td class="v">${s}</td><td>${unit}</td></tr>`;
+  const head = '<tr><th>Quantity</th><th>Equation</th><th class="v">Baseline</th><th class="v">Scenario</th><th>Unit</th></tr>';
+
+  function update(changedKey, fromText) {
+    const errs = validate(vals);
+    const ok = PROC_KEYS.every(k => !errs[k]);
+    const okDD = DD_PARAMS.every(p => !errs[p.k]);
+    for (const p of PARAMS) {
+      const f = document.getElementById('f-' + p.k), m = document.getElementById('msg-' + p.k);
+      const changed = Number.isFinite(vals[p.k]) && !same(vals[p.k], p.base);
+      f.classList.toggle('changed', changed);
+      f.classList.toggle('invalid', !!errs[p.k]);
+      m.hidden = !errs[p.k]; m.textContent = errs[p.k] || '';
+      document.getElementById('bt-' + p.k).textContent = changed ? `changed · baseline ${fmt(p.base)} ${p.unit}` : 'baseline value';
+    }
+    if (fromText) syncInputs(changedKey); else if (!changedKey) syncInputs();
+    document.getElementById('ks-md').textContent = Number.isFinite(vals.Ks) ? `= ${fmt(vals.Ks * 86400)} m/d` : '';
+
+    const B = model(BASE), S = model(vals);
+    const alertEl = document.getElementById('r-alert');
+    const ddOk = okDD && Number.isFinite(S.dd);
+    const bad = [!ok && 'steps 1–3', !okDD && 'the data-driven model'].filter(Boolean);
+    alertEl.hidden = !bad.length;
+    alertEl.textContent = bad.length ? `Some inputs in ${bad.join(' and ')} are not valid (marked in red). Fix them before you use these results.` : '';
+
+    // Hero
+    const tnum = x => `${fmtT(x)}<small>t/yr</small>`;
+    const setChip = (el, d, ref) => {
+      el.className = 'chip ' + (!Number.isFinite(d) || Math.abs(d) < 0.05 ? 'same' : d > 0 ? 'up' : 'down');
+      el.textContent = !Number.isFinite(d) ? '–' : Math.abs(d) < 0.05 ? 'no change' : `${d > 0 ? '▲ +' : '▼ −'}${Math.abs(d).toFixed(1)}% ${ref}`;
+    };
+    document.getElementById('r-base').innerHTML = tnum(B.exportT);
+    document.getElementById('r-proc').innerHTML = ok ? tnum(S.exportT) : '–';
+    document.getElementById('r-dd').innerHTML = ddOk ? tnum(S.dd) : '–';
+    const d = ok ? (S.exportT - B.exportT) / B.exportT * 100 : NaN;
+    const dD = ddOk ? (S.dd - B.dd) / B.dd * 100 : NaN;
+    setChip(document.getElementById('r-proc-delta'), d, 'vs baseline');
+    setChip(document.getElementById('r-dd-delta'), dD, 'vs its baseline');
+    document.getElementById('r-dd-sub').textContent = `data-driven baseline: ${fmtT(B.dd)} t/yr`;
+
+    // Budget
+    const bud = [
+      ['From the fields (groundwater)', S.Magri * T_PER_YEAR, B.Magri * T_PER_YEAR, '+'],
+      ['From the WWTP effluent', S.Mwwtp * T_PER_YEAR, B.Mwwtp * T_PER_YEAR, '+'],
+      ['Removed in the wetland', -S.retainedT, -B.retainedT, ''],
+      ['Exported to the North Sea', S.exportT, B.exportT, ''],
+    ];
+    document.getElementById('r-budget').innerHTML =
+      `<div class="budget-row"><span class="b">t/yr</span><span class="b num">Scenario</span><span class="b num">Baseline</span></div>` +
+      bud.map(([l, s, b, sign]) => `<div class="budget-row"><span>${l}</span><span class="num">${ok ? (s > 0 && sign ? '+' : '') + fmtT(s) : '–'}</span><span class="num b">${(b > 0 && sign ? '+' : '') + fmtT(b)}</span></div>`).join('');
+    document.getElementById('r-retention').innerHTML = ok
+      ? `The wetland removes <strong>${S.retainedPct.toFixed(0)}%</strong> of the nitrate that reaches it (baseline ${B.retainedPct.toFixed(0)}%). Water spends ${fmt(S.tau / 3600)} h in the wetland (τ = L<sub>w</sub>/q<sub>w</sub>).`
+      : '';
+
+    // Chart (t/yr)
+    const groups = [
+      ['Leaving the agricultural area', B.Magri, S.Magri],
+      ['After the WWTP (leaving the urban area)', B.Murban, S.Murban],
+      ['Leaving the wetland (to the North Sea)', B.Mout, S.Mout, true],
+    ].map(([l, b, s, last]) => [l, b * T_PER_YEAR, s * T_PER_YEAR, last]);
+    const max = Math.max(...groups.flatMap(g => [g[1], ok ? g[2] : 0]), ddOk ? S.dd : 0, 1e-9);
+    document.getElementById('r-chart').innerHTML = groups.map(([l, b, s, last]) => `
+      <div><div class="cg-label">${l}</div>
+        <div class="bar-row" title="Baseline: ${fmtT(b)} t/yr"><div class="bar-track"><div class="bar base" style="width:${b / max * 100}%"></div></div><span class="bar-val">${fmtT(b)} t/yr</span></div>
+        <div class="bar-row" title="Your scenario: ${ok ? fmtT(s) : '–'} t/yr"><div class="bar-track"><div class="bar scen" style="width:${ok ? s / max * 100 : 0}%"></div></div><span class="bar-val">${ok ? fmtT(s) : '–'} t/yr</span></div>
+        ${last ? `<div class="bar-row" title="Scenario, data-driven: ${ddOk ? fmtT(S.dd) : '–'} t/yr"><div class="bar-track"><div class="bar dd" style="width:${ddOk ? Math.max(S.dd, 0) / max * 100 : 0}%"></div></div><span class="bar-val">${ddOk ? fmtT(S.dd) : '–'} t/yr</span></div>` : ''}
+      </div>`).join('');
+
+    // Calculation tables
+    const X = (k, u) => [fmt(B[k]), ok ? fmt(S[k]) : '–', u];
+    document.getElementById('calc-agri').innerHTML = head +
+      row('Hydraulic gradient', 'Δh/Δx = (h₁ − h₂)/Δx', ...X('grad', '–')) +
+      row('Darcy velocity', 'q = Ks · Δh/Δx', ...X('q', 'm/s')) +
+      row('Inflow from one bank', 'Q₁ = q · L · d', ...X('Q1', 'm³/s')) +
+      row('Inflow from both banks', 'Q = 2 · Q₁', ...X('Qagri', 'm³/s')) +
+      row('Nitrate mass flux', 'M_agri = Q · N_GW', ...X('Magri', 'g/s'), 'total');
+    document.getElementById('calc-urban').innerHTML = head +
+      row('Stream discharge before WWTP', 'Q_s = Q (step 1)', ...X('Qagri', 'm³/s')) +
+      row('Discharge after WWTP', 'Q_t = Q_WWTP + Q_s', ...X('Qurban', 'm³/s')) +
+      row('Nitrate after WWTP', 'N_t = (N_WWTP·Q_WWTP + N_GW·Q_s)/Q_t', ...X('Nurban', 'mg/L')) +
+      row('Nitrate mass flux', 'M_urban = N_t · Q_t', ...X('Murban', 'g/s'), 'total');
+    document.getElementById('calc-wet').innerHTML = head +
+      row('Residence time', 'τ = L_w / q_w', ...X('tau', 's')) +
+      row('Nitrate at wetland outlet', 'N_out = N_t · e^(−k·L_w/q_w)', ...X('Nout', 'mg/L')) +
+      row('Nitrate mass flux', 'M_out = Q_t · N_out', ...X('Mout', 'g/s')) +
+      row('Total export from catchment', 'M_out · 31 536 000 s / 10⁶ g', fmtT(B.exportT), ok ? fmtT(S.exportT) : '–', 't/yr', 'total');
+
+    // Data-driven table
+    document.getElementById('calc-dd').innerHTML =
+      '<tr><th>Input</th><th class="v">wᵢ</th><th class="v">Iᵢ base</th><th class="v">Iᵢ scen.</th><th class="v">wᵢ·Iᵢ scen.</th></tr>' +
+      DD.map((t, i) => `<tr><td>${t.id} ${t.label} <span class="sym">${t.unit}</span></td><td class="v">${fmt(t.w)}</td><td class="v">${fmt(t.x(BASE))}</td><td class="v">${ddOk ? fmt(t.x(vals)) : '–'}</td><td class="v">${ddOk ? fmt(S.ddTerms[i]) : '–'}</td></tr>`).join('') +
+      `<tr><td>Bias β</td><td class="v"></td><td class="v"></td><td class="v"></td><td class="v">${fmt(DD_BIAS)}</td></tr>` +
+      `<tr class="total"><td>Total export Σ wᵢ·Iᵢ + β</td><td></td><td class="v">${fmtT(B.dd)} t/yr</td><td></td><td class="v">${ddOk ? fmtT(S.dd) + ' t/yr' : '–'}</td></tr>`;
+
+    // Summary
+    const plain = t => t.replace(/[₀-₉]/g, c => '0123456789'['₀₁₂₃₄₅₆₇₈₉'.indexOf(c)]);
+    const changes = ps => {
+      const c = ps.filter(p => !same(vals[p.k], p.base)).map(p => `  ${p.label} (${plain(p.sym)}): ${fmt(p.base)} → ${fmt(vals[p.k])} ${p.unit}`);
+      return c.length ? c : ['  (none)'];
+    };
+    const lines = [
+      'CATCHMENT NITRATE MODEL – SCENARIO RESULTS',
+      `Team: ${team.trim() || '(no team name entered)'}`,
+      '',
+      'Scenario description:',
+      text.trim() || '(not yet written)',
+      '',
+      'Changed parameters, process-based model (baseline → scenario):',
+      ...changes(PARAMS.filter(p => PROC_KEYS.includes(p.k))),
+      'Changed parameters, data-driven model (baseline → scenario):',
+      ...changes(DD_PARAMS),
+      '',
+      'Total export to the North Sea (t/yr)',
+      `  Baseline (process-based):     ${fmtT(B.exportT)}`,
+      `  Scenario, process-based:      ${ok ? fmtT(S.exportT) : '–'}  (${Number.isFinite(d) ? (d > 0 ? '+' : '') + d.toFixed(1) + '%' : '–'} vs baseline)`,
+      `  Scenario, data-driven:        ${ddOk ? fmtT(S.dd) : '–'}  (${Number.isFinite(dD) ? (dD > 0 ? '+' : '') + dD.toFixed(1) + '%' : '–'} vs data-driven baseline ${fmtT(B.dd)})`,
+      '',
+      'Process-based budget (t/yr)    Baseline   Scenario',
+      ...bud.map(([l, s, b]) => `  ${l.padEnd(30)}${fmtT(b).padStart(8)}${(ok ? fmtT(s) : '–').padStart(11)}`),
+      `  Wetland retention: ${B.retainedPct.toFixed(0)}% (baseline) → ${ok ? S.retainedPct.toFixed(0) + '%' : '–'} (scenario)`,
+      ...(bad.length ? ['', `WARNING: some inputs in ${bad.join(' and ')} are invalid.`] : []),
+    ];
+    document.getElementById('summary').textContent = lines.join('\n');
+    save();
+  }
+
+  // Scenario text
+  const ta = document.getElementById('scen-text');
+  ta.value = text;
+  ta.addEventListener('input', () => { text = ta.value; update('__text'); });
+  const teamEl = document.getElementById('team-name');
+  teamEl.value = team;
+  teamEl.addEventListener('input', () => { team = teamEl.value; update('__text'); });
+
+  document.getElementById('btn-dd-copy').addEventListener('click', () => {
+    for (const p of DD_PARAMS) vals[p.k] = vals[p.from];
+    update();
+  });
+  document.getElementById('btn-reset').addEventListener('click', () => loadExample(BASE, BASELINE_TEXT));
+  // Load an example: set its parameters and always replace the scenario text with the matching description.
+  const loadExample = (v, t) => {
+    vals = { ...v };
+    ta.value = text = t;
+    update();
+  };
+  document.getElementById('btn-best').addEventListener('click', () => loadExample(BEST, BEST_TEXT));
+  document.getElementById('btn-worst').addEventListener('click', () => loadExample(WORST, WORST_TEXT));
+
+  const status = document.getElementById('copy-status');
+  document.getElementById('btn-copy').addEventListener('click', () => {
+    const pre = document.getElementById('summary');
+    const selectIt = () => { const r = document.createRange(); r.selectNodeContents(pre); const s = getSelection(); s.removeAllRanges(); s.addRange(r); status.textContent = 'Text selected. Press Ctrl+C / ⌘C to copy.'; };
+    try {
+      navigator.clipboard.writeText(pre.textContent).then(() => { status.textContent = 'Copied. Paste it into TEAMS.'; }, selectIt);
+    } catch (_) { selectIt(); }
+  });
+
+  update();
+})();
+</script>
+</body>
+</html>
